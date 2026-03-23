@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "X Pro List Remove",
+  "version": "1.0",
+  "description": "Remove users from X Pro deck list columns in 1 click",
+  "permissions": ["cookies", "storage"],
+  "host_permissions": ["*://pro.x.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["*://pro.x.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
