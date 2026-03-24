@@ -93,13 +93,22 @@
   const userIdsReady = chrome.storage.local.get('xlrUserIds').then(r => { userIds = r.xlrUserIds || {}; });
   const persistUserIds = () => chrome.storage.local.set({ xlrUserIds: userIds });
 
+  const userIdInflight = {};
   const resolveUser = async (name) => {
     await userIdsReady;
     if (userIds[name]) return userIds[name];
-    const d = await gql(QID.USER_BY_SCREEN_NAME, 'UserByScreenName', { screen_name: name });
-    const id = d?.data?.user?.result?.rest_id;
-    if (id) { userIds[name] = id; persistUserIds(); }
-    return id;
+    if (userIdInflight[name]) return userIdInflight[name];
+    userIdInflight[name] = (async () => {
+      try {
+        const d = await gql(QID.USER_BY_SCREEN_NAME, 'UserByScreenName', { screen_name: name });
+        const id = d?.data?.user?.result?.rest_id;
+        if (id) { userIds[name] = id; persistUserIds(); }
+        return id;
+      } finally {
+        delete userIdInflight[name];
+      }
+    })();
+    return userIdInflight[name];
   };
 
   const membershipCache = {};
@@ -178,13 +187,12 @@
   const checkSvg = mkSvg('M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z');
   const addListSvg = mkSvg('M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z');
 
-  // Single shared popover element — reused across all buttons
   let popover = document.createElement('div');
   popover.className = 'xlr-popover';
   popover.setAttribute('popover', 'auto');
   document.body.appendChild(popover);
 
-  let popoverAnchor = null; // the addBtn that opened it
+  let popoverAnchor = null;
 
   function setItemState(item, name, isMember) {
     item.classList.toggle('xlr-dropdown-done', isMember);
@@ -221,14 +229,12 @@
   }
 
   async function showPopover(addBtn, username) {
-    // Toggle off if same button
     if (popoverAnchor === addBtn && popover.matches(':popover-open')) {
       popover.hidePopover();
       return;
     }
     popoverAnchor = addBtn;
 
-    // Build items
     popover.replaceChildren();
     const items = lists.map(({ name, id }) => {
       const item = renderItem(name, id, username);
@@ -236,7 +242,6 @@
       return item;
     });
 
-    // Position near button, show popover
     const rect = addBtn.getBoundingClientRect();
     popover.style.position = 'fixed';
     popover.style.bottom = (window.innerHeight - rect.top + 4) + 'px';
@@ -245,7 +250,6 @@
     popover.style.left = 'auto';
     popover.showPopover();
 
-    // Update with membership data (may be instant from cache/prefetch)
     const memberOf = await fetchMembership(username);
     items.forEach((item, i) => setItemState(item, lists[i].name, memberOf.has(lists[i].id)));
   }
@@ -256,7 +260,7 @@
     if (seen.has(article) || !lists) return;
     seen.add(article);
 
-    const actionBar = article.querySelector('[role="group"]');
+    const actionBar = article.querySelector('[data-testid="reply"]')?.closest('[role="group"]');
     if (!actionBar) return;
     const username = getUsername(article);
     if (!username) return;
@@ -266,9 +270,6 @@
       const shareWrapper = shareBtn.closest('div[style*="inline-grid"]');
       if (shareWrapper) shareWrapper.style.display = 'none';
 
-      const addWrapper = document.createElement('div');
-      addWrapper.style.cssText = 'position:relative; display:inline-flex; align-items:center;';
-
       const addBtn = document.createElement('button');
       addBtn.className = 'xlr-add-btn';
       addBtn.title = 'Add to list';
@@ -276,13 +277,11 @@
       addBtn.onmouseenter = () => fetchMembership(username);
       addBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); showPopover(addBtn, username); };
 
-      addWrapper.appendChild(addBtn);
-      actionBar.appendChild(addWrapper);
+      actionBar.appendChild(addBtn);
     }
 
     const listId = getListId(article);
     if (listId) {
-      // Hide retweets in list columns
       if (article.querySelector('[data-testid="socialContext"]')) {
         const cell = article.closest('[data-testid="cellInnerDiv"]');
         if (cell) cell.style.display = 'none';
