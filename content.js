@@ -41,14 +41,14 @@
   });
 
   const gql = async (qid, op, variables) => {
-    const url = new URL(`https://pro.x.com/i/api/graphql/${qid}/${op}`);
+    const url = new URL(`${location.origin}/i/api/graphql/${qid}/${op}`);
     url.searchParams.set('variables', JSON.stringify(variables));
     url.searchParams.set('features', JSON.stringify(FEATURES));
     return (await fetch(url, { headers: hdrs(), credentials: 'include' })).json();
   };
 
   const gqlPost = (qid, op, variables) =>
-    fetch(`https://pro.x.com/i/api/graphql/${qid}/${op}`, {
+    fetch(`${location.origin}/i/api/graphql/${qid}/${op}`, {
       method: 'POST', headers: hdrs(), credentials: 'include',
       body: JSON.stringify({ variables, features: FEATURES, queryId: qid }),
     });
@@ -145,34 +145,61 @@
     if (cache) { added ? cache.add(listId) : cache.delete(listId); }
   }
 
-  const getUsername = (article) =>
-    article.querySelector('[data-testid^="UserAvatar-Container-"]')
-      ?.getAttribute('data-testid')?.replace('UserAvatar-Container-', '');
+  const getUsername = (article) => {
+    // Pro X layout
+    const container = article.querySelector('[data-testid^="UserAvatar-Container-"]');
+    if (container) return container.getAttribute('data-testid').replace('UserAvatar-Container-', '');
+    // TweetDeck detail view (check before .tweet-header to avoid matching quoted tweet)
+    const detailLink = article.querySelector('.account-summary .account-link');
+    if (detailLink) return detailLink.getAttribute('href')?.match(/\/([^/]+)$/)?.[1] || null;
+    // TweetDeck layout
+    const link = article.querySelector('.tweet-header .account-link');
+    return link?.getAttribute('href')?.match(/\/([^/]+)$/)?.[1] || null;
+  };
 
   const columnListIds = new WeakMap();
   function getListId(article) {
+    // Pro X layout
     let col = article;
     while (col && !col.querySelector('[aria-label^="Reorder column"]')) col = col.parentElement;
-    if (!col) return null;
-    if (columnListIds.has(col)) return columnListIds.get(col);
-    let id = null;
-    const h2 = col.querySelector('h2');
-    if (h2?.textContent.includes('List')) {
-      const h1 = col.querySelector('h1[aria-label^="Column - "]');
-      if (h1) id = listsByName?.[h1.textContent.trim().toLowerCase()] || null;
+    if (col) {
+      if (columnListIds.has(col)) return columnListIds.get(col);
+      let id = null;
+      const h2 = col.querySelector('h2');
+      if (h2?.textContent.includes('List')) {
+        const h1 = col.querySelector('h1[aria-label^="Column - "]');
+        if (h1) id = listsByName?.[h1.textContent.trim().toLowerCase()] || null;
+      }
+      columnListIds.set(col, id);
+      return id;
     }
-    columnListIds.set(col, id);
+    // TweetDeck layout
+    const tdCol = article.closest('.column-panel');
+    if (!tdCol) return null;
+    if (columnListIds.has(tdCol)) return columnListIds.get(tdCol);
+    let id = null;
+    if (tdCol.querySelector('.column-type-icon.icon-list')) {
+      const heading = tdCol.querySelector('.column-heading');
+      if (heading) id = listsByName?.[heading.textContent.trim().toLowerCase()] || null;
+    }
+    columnListIds.set(tdCol, id);
     return id;
   }
 
   // Mark list columns with data attribute so CSS :has() can hide retweets instantly
   function markListColumns() {
+    // Pro X layout
     document.querySelectorAll('[aria-label^="Reorder column"]').forEach(btn => {
       let col = btn;
       while (col && !col.querySelector('h2')) col = col.parentElement;
       if (!col || col.hasAttribute('data-xlr-list')) return;
       const h2 = col.querySelector('h2');
       if (h2?.textContent.includes('List')) col.setAttribute('data-xlr-list', '');
+    });
+    // TweetDeck layout
+    document.querySelectorAll('.column-panel').forEach(col => {
+      if (col.hasAttribute('data-xlr-list')) return;
+      if (col.querySelector('.column-type-icon.icon-list')) col.setAttribute('data-xlr-list', '');
     });
   }
 
@@ -186,6 +213,27 @@
   const removeSvg = mkSvg('M10 4c-1.105 0-2 .9-2 2s.895 2 2 2 2-.9 2-2-.895-2-2-2zM6 6c0-2.21 1.791-4 4-4s4 1.79 4 4-1.791 4-4 4-4-1.79-4-4zm13 4v3h-2v-3h-3V8h3V5h2v3h3v2h-3zM3.651 19.113C4.414 16.742 7.005 15 10 15c.395 0 .783.028 1.162.082l-1.67 1.67c-.55.549-.95 1.238-1.142 1.999L4 18.752V19h5.275l.622 2H4c-.553 0-1.163-.448-1.261-.996-.066-.372-.002-.594.26-1.075l.652-.816zm13.627-1.835l1.414-1.414 1.591 1.591 1.591-1.591 1.414 1.414-1.591 1.591 1.591 1.591-1.414 1.414-1.591-1.591-1.591 1.591-1.414-1.414 1.591-1.591-1.591-1.591z');
   const checkSvg = mkSvg('M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z');
   const addListSvg = mkSvg('M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18.44l-8-5.71-8 5.71V4.5zM6.5 4c-.276 0-.5.22-.5.5v14.56l6-4.29 6 4.29V4.5c0-.28-.224-.5-.5-.5h-11z');
+  const muteSvg = mkSvg('M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z');
+
+  const restPost = (path, body) =>
+    fetch(`${location.origin}/i/api${path}`, {
+      method: 'POST', credentials: 'include',
+      headers: { ...hdrs(), 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body: new URLSearchParams(body).toString(),
+    });
+
+  const muteUser = async (username) => {
+    const userId = await resolveUser(username);
+    if (!userId) return false;
+    const r = await restPost('/1.1/mutes/users/create.json', { user_id: userId });
+    if (!r.ok) return false;
+    const memberOf = await fetchMembership(username);
+    await Promise.all([...memberOf].map(listId =>
+      gqlPost(QID.LIST_REMOVE_MEMBER, 'ListRemoveMember', { listId, userId })
+        .then(r => { if (r.ok) updateMembership(username, listId, false); })
+    ));
+    return true;
+  };
 
   let popover = document.createElement('div');
   popover.className = 'xlr-popover';
@@ -260,31 +308,85 @@
     if (seen.has(article) || !lists) return;
     seen.add(article);
 
-    const actionBar = article.querySelector('[data-testid="reply"]')?.closest('[role="group"]');
+    const isTD = article.classList.contains('stream-item');
+
+    const actionBar = isTD
+      ? article.querySelector('ul.tweet-actions') || article.querySelector('ul.tweet-detail-actions')
+      : article.querySelector('[data-testid="reply"]')?.closest('[role="group"]');
     if (!actionBar) return;
     const username = getUsername(article);
     if (!username) return;
 
-    const shareBtn = actionBar.querySelector('[aria-label="Share post"]');
-    if (shareBtn) {
-      const shareWrapper = shareBtn.closest('div[style*="inline-grid"]');
-      if (shareWrapper) shareWrapper.style.display = 'none';
+    const isDetail = isTD && actionBar?.classList.contains('tweet-detail-actions');
+    const appendToBar = (btn) => {
+      if (isTD) {
+        const li = document.createElement('li');
+        li.className = isDetail ? 'tweet-detail-action-item' : 'tweet-action-item pull-left margin-r--10';
+        li.appendChild(btn);
+        const moreItem = actionBar.querySelector('[rel="actionsMenu"]')?.closest('li');
+        if (moreItem) actionBar.insertBefore(li, moreItem);
+        else actionBar.appendChild(li);
+      } else {
+        actionBar.appendChild(btn);
+      }
+    };
 
-      const addBtn = document.createElement('button');
-      addBtn.className = 'xlr-add-btn';
-      addBtn.title = 'Add to list';
-      addBtn.appendChild(addListSvg.cloneNode(true));
-      addBtn.onmouseenter = () => fetchMembership(username);
-      addBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); showPopover(addBtn, username); };
-
-      actionBar.appendChild(addBtn);
+    if (!isTD) {
+      const shareBtn = actionBar.querySelector('[aria-label="Share post"]');
+      if (shareBtn) {
+        const shareWrapper = shareBtn.closest('div[style*="inline-grid"]');
+        if (shareWrapper) shareWrapper.style.display = 'none';
+      }
     }
+
+    // Mute button — replaces "..." on TweetDeck
+    const muteBtn = document.createElement('button');
+    muteBtn.className = 'xlr-mute-btn';
+    muteBtn.title = 'Mute & remove from lists';
+    muteBtn.appendChild(muteSvg.cloneNode(true));
+    muteBtn.onclick = async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (muteBtn.classList.contains('xlr-removing')) return;
+      muteBtn.classList.add('xlr-removing');
+      const ok = await muteUser(username);
+      if (ok) {
+        muteBtn.classList.add('xlr-done');
+        muteBtn.replaceChildren(checkSvg.cloneNode(true));
+        muteBtn.title = `Muted @${username}`;
+        article.style.transition = 'opacity .4s';
+        article.style.opacity = '0.3';
+      }
+      muteBtn.classList.remove('xlr-removing');
+    };
+
+    if (isTD) {
+      const moreItem = actionBar.querySelector('[rel="actionsMenu"]')?.closest('li');
+      if (moreItem) {
+        moreItem.replaceChildren(muteBtn);
+      } else {
+        appendToBar(muteBtn);
+      }
+    } else {
+      appendToBar(muteBtn);
+    }
+
+    const addBtn = document.createElement('button');
+    addBtn.className = 'xlr-add-btn';
+    addBtn.title = 'Add to list';
+    addBtn.appendChild(addListSvg.cloneNode(true));
+    addBtn.onmouseenter = () => fetchMembership(username);
+    addBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); showPopover(addBtn, username); };
+    appendToBar(addBtn);
 
     const listId = getListId(article);
     if (listId) {
-      if (article.querySelector('[data-testid="socialContext"]')) {
-        const cell = article.closest('[data-testid="cellInnerDiv"]');
-        if (cell) cell.style.display = 'none';
+      const isRetweet = isTD
+        ? !!article.querySelector('.tweet-context .icon-retweet-filled')
+        : !!article.querySelector('[data-testid="socialContext"]');
+
+      if (isRetweet) {
+        if (isTD) { article.style.display = 'none'; }
+        else { const cell = article.closest('[data-testid="cellInnerDiv"]'); if (cell) cell.style.display = 'none'; }
         return;
       }
 
@@ -311,14 +413,14 @@
         btn.classList.remove('xlr-removing');
       };
 
-      actionBar.appendChild(btn);
+      appendToBar(btn);
     }
   }
 
   let scanQueued = false;
   const scan = () => {
     markListColumns();
-    document.querySelectorAll('article[data-testid="tweet"]').forEach(process);
+    document.querySelectorAll('article[data-testid="tweet"], article.stream-item').forEach(process);
     scanQueued = false;
   };
 

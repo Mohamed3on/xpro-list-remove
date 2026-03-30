@@ -4,10 +4,10 @@
   "version": "1.0",
   "description": "Remove users from X Pro deck list columns in 1 click",
   "permissions": ["cookies", "storage"],
-  "host_permissions": ["*://pro.x.com/*"],
+  "host_permissions": ["*://pro.x.com/*", "*://x.com/*"],
   "content_scripts": [
     {
-      "matches": ["*://pro.x.com/*"],
+      "matches": ["*://pro.x.com/*", "*://x.com/i/tweetdeck*"],
       "js": ["content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"
